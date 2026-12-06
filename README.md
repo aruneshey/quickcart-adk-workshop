@@ -1751,3 +1751,167 @@ class Message(BaseModel):
 ```bash
 git checkout step-14-tests
 ```
+
+---
+
+## Step 14: Test everything without calling the model
+
+Before a real shop changes its code, it runs **automated tests**: small programs that
+check the code still does what it should. In this step we add tests for every layer we built.
+
+Most tests **don't call Gemini**. That makes them:
+
+- **fast**: all of them run in about a second
+- **free**: no API calls
+- **reliable**: the model's wording changes, our tools' results don't
+
+### What changed
+
+```text
+tests/
+  test_tools.py       ← new: the tools (plain Python functions)
+  test_agents.py      ← new: how the team is put together
+  test_service.py     ← new: SupportService with in-memory sessions
+  test_api.py         ← new: the web API with a fake service
+  test_live.py        ← new: one real end-to-end test (skipped unless you ask)
+requirements-dev.txt  ← new: requirements.txt plus pytest
+pytest.ini            ← new: tells pytest where the tests are
+```
+
+### Run the tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+```text
+............s.............                                               [100%]
+25 passed, 1 skipped in 1.40s
+```
+
+Each `.` is a passing test. The `s` is the live test, skipped. Want details? Run `pytest -v`.
+
+### What a test looks like
+
+A test is a function whose name starts with `test_`. It uses `assert` to check a fact.
+If the fact is false, the test **fails**:
+
+```python
+def test_order_found():
+    result = get_order_status("ORD-1001", fake_tool_context())
+    assert result["item"] == "Wireless earbuds"
+    assert result["status"] == "shipped"
+```
+
+### How we avoid calling the model
+
+| Layer | File | Trick |
+|---|---|---|
+| Tools | `test_tools.py` | Tools are plain functions: just call them. A **fake** `tool_context` has only a `state` dictionary. |
+| Agents | `test_agents.py` | Only check how the agents are built: names, tools, instructions. |
+| Service | `test_service.py` | Use `InMemorySessionService` and only call methods that don't need the model. |
+| API | `test_api.py` | Replace the real service with a **fake** one that answers instantly. |
+
+**1. A fake tool context** (`test_tools.py`). The tool only uses `tool_context.state`,
+so a simple object with a `state` dictionary is enough:
+
+```python
+def fake_tool_context() -> ToolContext:
+    return cast(ToolContext, SimpleNamespace(state={}))
+
+def test_order_is_saved_to_state():
+    tool_context = fake_tool_context()
+    get_order_status("ord-1003", tool_context)
+    assert tool_context.state["last_order_id"] == "ORD-1003"
+```
+
+(`cast` just tells the type checker *"treat this as a ToolContext"*. It changes nothing when the code runs.)
+
+**2. A fresh service for each test** (`test_service.py`). A pytest **fixture** builds it
+before each test and closes it after:
+
+```python
+@pytest.fixture
+def service():
+    service = SupportService(session_service=InMemorySessionService())
+    yield service
+    run(service.close())
+
+def test_each_user_sees_only_their_own_conversations(service):
+    ...
+```
+
+This is why step 12 let us pass the session service in.
+
+**3. A fake service for the API** (`test_api.py`). Remember `Depends(get_service)` from step 13?
+FastAPI lets tests **override** it:
+
+```python
+app.dependency_overrides[get_service] = lambda: FakeService()
+client = TestClient(app)
+
+response = client.post("/users/alice/conversations/conv-1/messages", json={"text": "Where is ORD-1001?"})
+assert response.status_code == 200
+```
+
+`TestClient` sends requests to the API **without starting a server**.
+
+### The live test
+
+`test_live.py` asks Gemini a real question and checks the facts that must be in any good answer:
+the order agent answered, it used `get_order_status`, the answer says *Friday*, and the state was saved.
+
+```bash
+RUN_LIVE_TESTS=1 pytest tests/test_live.py
+```
+
+On Windows PowerShell:
+
+```powershell
+$env:RUN_LIVE_TESTS="1"; pytest tests/test_live.py
+```
+
+Run it before a release, not after every small change.
+
+### Try it
+
+1. Run `pytest -v` and read the test names. Each one is a sentence about what the app does.
+2. **Break something on purpose.** In `shop_agent/data.py`, change ORD-1001's status to `"lost"`.
+   Run `pytest`. Which test fails, and what does the message say? Undo the change.
+3. Run the live test once.
+
+### Exercise
+
+1. **Test a new product.** Add a product to `PRODUCTS` in `data.py`, and write a test in
+   `test_tools.py` that checks its price.
+2. **Test your delete.** If you did the steps 12 and 13 exercises, write a test for
+   `delete_conversation` in `test_service.py` and one for the `DELETE` endpoint in `test_api.py`.
+
+### What you learned
+
+- Automated tests check the code every time, in about a second.
+- Test each layer on its own: tools, agents, service, API.
+- **Fakes** and **fixtures** let us test without calling the model.
+- `dependency_overrides` swaps the real service for a fake one in API tests.
+- Keep a few **live** tests for the real model, and run them on purpose.
+
+---
+
+## You made it 🎉
+
+You built a customer support agent the way real teams do:
+
+| Part | What you built |
+|---|---|
+| Part 1 | An agent, tools, and a team of agents, tried in `adk web` |
+| Part 2 | A Runner, sessions, state, saved conversations, a service, an HTTP API and tests |
+
+### Where to go next
+
+- **`output_key`**: save an agent's whole answer into the state automatically.
+- **State prefixes**: `user:` and `app:` keys that are shared across sessions.
+- **Guardrails**: callbacks that check messages before they reach the model.
+- **Deploy**: run the API on Google Cloud Run.
+
+The ADK docs: https://adk.dev
