@@ -341,3 +341,115 @@ Open http://localhost:8000, choose **shop_agent**, and start a **new session**.
 ```bash
 git checkout step-03-more-tools
 ```
+
+---
+
+## Step 03: More tools, and the agent chooses
+
+Customers don't only ask about orders. They also ask *"How much is it?"* or *"Is it in stock?"*.
+In this step we add a **second tool** for products. Now the agent has to **choose** which tool fits each question.
+
+### What changed
+
+Still only [`shop_agent/agent.py`](shop_agent/agent.py).
+
+**1. A product catalogue** next to the orders:
+
+```python
+PRODUCTS = {
+    "wireless earbuds": {"price": 59, "in_stock": True, "about": "8 hours of battery, sweat-resistant."},
+    "phone case": {"price": 19, "in_stock": True, "about": "Soft silicone, fits phones up to 6.7 inches."},
+    "smartwatch": {"price": 249, "in_stock": False, "about": "Waterproof, tracks heart rate and sleep."},
+}
+```
+
+**2. A second tool**, built just like the first one:
+
+```python
+def get_product_info(product_name: str) -> dict:
+    """Looks up a product's price (in dollars), whether it is in stock, and what it does.
+
+    Args:
+        product_name: The product's name, for example "smartwatch".
+
+    Returns:
+        The product's details, or an error and the list of products we sell.
+    """
+    product = PRODUCTS.get(product_name.lower())
+    if product is None:
+        return {
+            "error": f"We don't sell {product_name}.",
+            "products_we_sell": list(PRODUCTS),
+        }
+    return product
+```
+
+When a product isn't found, the tool also sends back the list of products we *do* sell,
+so the agent can suggest something useful.
+
+**3. The agent gets both tools**, and one more line in its instruction:
+
+```python
+    instruction="""
+...
+For questions about a product (price, stock, features), use the get_product_info tool.
+""",
+    tools=[get_order_status, get_product_info],   # ← now two tools
+```
+
+### How the agent chooses
+
+Nobody writes `if "price" in message: ...`. The agent reads the **docstring** of every tool
+and picks the one that matches the question:
+
+| Question | Tool the agent picks |
+|---|---|
+| "How much are the wireless earbuds?" | `get_product_info` |
+| "Where is my order ORD-1003?" | `get_order_status` |
+| "I ordered ORD-1001. Is that item sweat-resistant?" | **both**, one after the other |
+
+The last question is the interesting one. The agent first calls `get_order_status("ORD-1001")`,
+learns the item is *Wireless earbuds*, then calls `get_product_info("Wireless earbuds")`.
+It plans the steps by itself.
+
+### Run it
+
+```bash
+adk web
+```
+
+Open http://localhost:8000, choose **shop_agent**, and start a **new session**.
+
+### Try these messages
+
+| Type this | What to notice |
+|---|---|
+| `How much are the wireless earbuds?` | The **get_product_info** tool is called. |
+| `Is the smartwatch in stock?` | Same tool, different question. |
+| `Where is my order ORD-1003?` | Now **get_order_status** is called. |
+| `Do you sell laptops?` | The tool says no, and the agent lists what we do sell. |
+| `I ordered ORD-1001. Is that item sweat-resistant?` | **Two** tool calls for one question. Click each box to see the input and output. |
+
+### Exercise
+
+1. **Add a product.** Add a line to `PRODUCTS`:
+   ```python
+   "laptop bag": {"price": 39, "in_stock": True, "about": "Fits laptops up to 15 inches, water-resistant."},
+   ```
+   Restart `adk web`, start a new session and ask `Do you sell laptop bags?`.
+   *(Hint: you may need to ask for "laptop bag", the exact name. Why do you think that is?)*
+2. **See why the docstring matters.** In `get_product_info`, change the first docstring line to
+   `"""Does something."""`. Restart and ask `How much is the phone case?`.
+   Does the agent still pick the right tool? Put the docstring back afterwards.
+
+### What you learned
+
+- An agent can have **many tools**. List them all in `tools=[...]`.
+- The agent **chooses** the right tool by reading each tool's name and docstring.
+- For some questions, the agent calls **several tools in a row**, using the result of one as the input of the next.
+
+### Next step
+
+```bash
+git checkout step-04-sub-agents
+```
