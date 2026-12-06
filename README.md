@@ -219,3 +219,125 @@ You just changed how the agent behaves **without writing any new code**, only by
 ```bash
 git checkout step-02-tools
 ```
+
+---
+
+## Step 02: Give the agent a tool
+
+In step 01, the agent couldn't check orders. It only knows what the model learned in training,
+and it has never seen QuickCart's orders. In this step we give it a **tool**.
+
+A **tool** is a normal Python function that the agent is allowed to call.
+The agent decides *when* to call it; your Python code does the actual work.
+
+### What changed
+
+Only [`shop_agent/agent.py`](shop_agent/agent.py). It now has three parts.
+
+**1. Some pretend data.** A real shop would use a database; we use a Python dictionary:
+
+```python
+ORDERS = {
+    "ORD-1001": {"item": "Wireless earbuds", "status": "shipped", "arrives": "Friday"},
+    "ORD-1002": {"item": "Phone case", "status": "delivered"},
+    "ORD-1003": {"item": "Smartwatch", "status": "being packed"},
+}
+```
+
+**2. The tool: a function.**
+
+```python
+def get_order_status(order_id: str) -> dict:
+    """Looks up the status of a customer's order.
+
+    Args:
+        order_id: The order number, for example "ORD-1001".
+
+    Returns:
+        The item and its status, or an error if the order doesn't exist.
+    """
+    order = ORDERS.get(order_id.upper())
+    if order is None:
+        return {"error": f"There is no order with the number {order_id}."}
+    return order
+```
+
+The agent can't see your code. It only sees the function's **name**, its **inputs**
+(`order_id: str`) and its **docstring** (the text in `"""triple quotes"""`).
+That's how it knows what the tool does and when to use it, so write the docstring for the agent to read.
+
+The tool **returns** an error message instead of crashing when the order doesn't exist.
+The agent reads that message and explains it to the customer.
+
+**3. The agent gets the tool.**
+
+```python
+root_agent = Agent(
+    ...
+    instruction="""
+...
+To check an order, use the get_order_status tool.
+If the customer hasn't told you their order number, ask for it.
+""",
+    tools=[get_order_status],   # ← new
+)
+```
+
+Note: we write `get_order_status` **without** `()`. We hand the agent the function itself;
+the agent calls it later, when it needs to.
+
+### How it works
+
+```text
+Customer:  "Where is ORD-1001?"
+   │
+   ▼
+Agent thinks: "I need order data, I'll call get_order_status"
+   │
+   ▼
+Python runs:  get_order_status("ORD-1001")
+              → {"item": "Wireless earbuds", "status": "shipped", "arrives": "Friday"}
+   │
+   ▼
+Agent answers: "Your wireless earbuds have shipped and arrive on Friday!"
+```
+
+### Run it
+
+```bash
+adk web
+```
+
+Open http://localhost:8000, choose **shop_agent**, and start a **new session**.
+
+### Try these messages
+
+| Type this | What to notice |
+|---|---|
+| `Where is my order?` | No order number, so the agent asks for it. |
+| `ORD-1001` | The agent calls the tool. In the chat you'll see a small **get_order_status** box: that's the tool call. Click it to see what went in and what came back. |
+| `and ord-1003?` | Lowercase works too, because the tool uses `.upper()`. |
+| `What about ORD-9999?` | The tool returns an error and the agent explains it politely. |
+
+### Exercise
+
+1. **Add an order.** Add a new line to `ORDERS`:
+   ```python
+   "ORD-1004": {"item": "Laptop bag", "status": "shipped", "arrives": "Monday"},
+   ```
+   Restart `adk web` (`Ctrl+C`, then `adk web`), start a new session, and ask about `ORD-1004`.
+2. **Take the tool away.** Delete the line `tools=[get_order_status],` and restart.
+   Ask about `ORD-1001` again. What does the agent say now? Put the line back afterwards.
+
+### What you learned
+
+- A **tool** is a Python function the agent can call.
+- The agent decides when to call it by reading the function's **name, inputs and docstring**.
+- Tools return a **dictionary**, including a friendly error when something is wrong.
+- You give an agent tools with `tools=[...]`.
+
+### Next step
+
+```bash
+git checkout step-03-more-tools
+```
