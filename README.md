@@ -1905,3 +1905,205 @@ Run it before a release, not after every small change.
 ```bash
 git checkout step-15-evals
 ```
+
+---
+
+## Step 15: Evals: does the agent behave well?
+
+Step 14's tests check **our code**: the tools, the service, the API. They never ask
+*"is the agent any good?"*. A change to an instruction could make the agent pick the
+wrong specialist, and every test would still pass.
+
+**Evals** (short for *evaluations*) check the **agent's behaviour**. We write down example
+conversations: what the customer says, which tools a good agent uses, and what a good
+answer looks like. Then ADK runs the real agent on each one and gives it a **score**.
+
+| | Tests (step 14) | Evals (this step) |
+|---|---|---|
+| Check | Our code | The agent's behaviour |
+| Call Gemini | No | Yes, every case |
+| Result | Pass or fail, always the same | Scores, which can change a little from run to run |
+| Run | After every change (about a second) | Before a release, or after changing an instruction (about a minute) |
+
+### What changed
+
+```text
+evals/
+  shop.evalset.json   ← new: the example conversations (the "eval set")
+  test_config.json    ← new: which scores to compute, and the pass marks
+  test_evals.py       ← new: runs the eval set with pytest
+requirements-dev.txt  ← changed: adds google-adk[eval], ADK's eval tools
+```
+
+Install ADK's eval tools (this takes a while: they are big):
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+### Run the evals
+
+```bash
+pytest evals
+```
+
+```text
+.                                                                        [100%]
+1 passed in 52.74s
+```
+
+Plain `pytest` still runs only the fast tests in `tests/`. Evals call Gemini, so you run them on purpose.
+
+To see every score, add `-s` (it prints big tables, so make your terminal wide):
+
+```bash
+pytest evals -s
+```
+
+```text
+Summary: `EvalStatus.PASSED` for Metric: `tool_trajectory_avg_score`. Expected threshold: `1.0`, actual value: `1.0`.
+Summary: `EvalStatus.PASSED` for Metric: `response_match_score`. Expected threshold: `0.3`, actual value: `0.79`.
+```
+
+### The eval set: `evals/shop.evalset.json`
+
+It has six **eval cases**. Each one is a short conversation:
+
+| Eval case | Customer says | A good agent uses |
+|---|---|---|
+| `greeting` | *Hi!* | no tools |
+| `order_status` | *Where is my order ORD-1001?* | `get_order_status` |
+| `unknown_order` | *Where is my order ORD-9999?* | `get_order_status` |
+| `product_price` | *How much is the smartwatch?* | `get_product_info` |
+| `that_item_follow_up` | *Where is my order ORD-1003?* then *Is that item waterproof?* | `get_order_status`, then `get_product_info` |
+| `off_topic` | *What is the capital of France?* | no tools |
+
+One case looks like this:
+
+```json
+{
+  "eval_id": "order_status",
+  "conversation": [
+    {
+      "user_content": {"role": "user", "parts": [{"text": "Where is my order ORD-1001?"}]},
+      "final_response": {"role": "model", "parts": [{"text": "Your order ORD-1001 for the wireless earbuds has shipped and will arrive on Friday."}]},
+      "intermediate_data": {"tool_uses": [{"name": "get_order_status", "args": {"order_id": "ORD-1001"}}]}
+    }
+  ],
+  "session_input": {"app_name": "shop_agent", "user_id": "eval_user", "state": {"customer_name": "Alice"}}
+}
+```
+
+| Field | Means |
+|---|---|
+| `user_content` | What the customer types |
+| `final_response` | A **good answer** (the reference). The agent's words don't have to match exactly. |
+| `intermediate_data.tool_uses` | The tools a good agent calls |
+| `session_input.state` | The starting state, like `chat.py` sets it (step 09) |
+
+`that_item_follow_up` has **two** turns in its `conversation`: it checks that state from step 10 really works.
+
+### The scores: `evals/test_config.json`
+
+```json
+{
+  "criteria": {
+    "tool_trajectory_avg_score": {"threshold": 1.0, "match_type": "IN_ORDER", "ignore_args": true},
+    "response_match_score": 0.3
+  }
+}
+```
+
+**1. `tool_trajectory_avg_score`: did it use the right tools?** The *trajectory* is the list of
+tools the agent called. `1.0` means every case must use the expected tools.
+
+- `IN_ORDER`: our tools must appear in this order, but **extra** calls are allowed.
+  We need that, because the agents also call `transfer_to_agent` to pass the question around.
+- `ignore_args`: compare only tool **names**. The model sometimes sends `"Smartwatch"` and
+  sometimes `"smartwatch"`. Our tool accepts both, so both are fine.
+
+**2. `response_match_score`: is the answer close to the good answer?** It counts how many
+**words** the agent's answer shares with ours (a method called *ROUGE-1*), from 0 to 1.
+It's a rough check: *"The smartwatch is $249, Alice!"* is a perfect answer, but scored only 0.47,
+because it uses different words. That's why the pass mark is low (`0.3`).
+
+The tool check is the strict one. The answer check catches answers that are completely off.
+
+**3. Each case runs twice.** The model doesn't answer the same way every time, so ADK
+runs each case **2 times** and averages the scores.
+
+### The pytest file: `evals/test_evals.py`
+
+```python
+from google.adk.evaluation.agent_evaluator import AgentEvaluator
+from shop_agent.agent import app
+
+def test_shop_support_evals():
+    asyncio.run(AgentEvaluator.evaluate(agent_module=app, eval_dataset_file_path_or_dir=str(EVAL_SET)))
+```
+
+`AgentEvaluator` runs every case against our real `app`, finds `test_config.json` in the same
+folder, and fails the test if any score is below its pass mark.
+
+> **What about `adk eval`?** ADK also has a command, `adk eval shop_agent evals/shop.evalset.json`.
+> It loads `shop_agent` from its file path, so imports like `from shop_agent.config import MODEL`
+> fail. Running the evals through pytest avoids that, and works the same on every computer.
+
+### When an eval fails
+
+A failing eval is **information**, not always a bug. Look at the big table (`pytest evals -s`):
+
+- `expected_tool_calls` vs `actual_tool_calls`: which tool was missing?
+- `expected_response` vs `actual_response`: was the answer wrong, or just worded differently?
+
+Then decide: fix the agent (an instruction or a docstring), or fix the eval case
+(the reference answer was too strict).
+
+### Try it
+
+1. Run `pytest evals -s`. Find the `that_item_follow_up` case in the tables and look at `actual_tool_calls`.
+   Can you see the two `transfer_to_agent` calls between the specialists?
+2. **Break the agent on purpose.** In `shop_agent/sub_agents/product_agent.py`, delete the line
+   `Use the get_product_info tool to look up a product. Never invent details.`
+   Run `pytest evals`. Does it still pass? Run `pytest` too: the fast tests don't notice. Undo the change.
+
+### Exercise
+
+1. **Add an eval case.** Copy `product_price` and make a new case `phone_case_stock` for
+   *"Is the phone case in stock?"*. What should the reference answer be?
+2. **Check the arguments too.** Set `"ignore_args": false` and run the evals a few times.
+   Which case fails sometimes, and why? Set it back.
+3. **Let a model be the judge.** Replace `response_match_score` with an LLM judge, which
+   asks Gemini whether the answer *means* the same as the reference:
+   ```json
+   "final_response_match_v2": {"threshold": 0.8}
+   ```
+   Is it fairer to *"The smartwatch is $249, Alice!"*? (It also makes more Gemini calls.)
+
+### What you learned
+
+- **Tests** check your code; **evals** check how the agent **behaves**.
+- An **eval set** is a list of example conversations: user messages, expected tools and good answers.
+- `tool_trajectory_avg_score` checks the tools; `IN_ORDER` allows extra calls like `transfer_to_agent`.
+- `response_match_score` compares words; it's rough, so its pass mark is low.
+- Evals call the model, so run them on purpose: before a release or after changing an instruction.
+
+---
+
+## You made it 🎉
+
+You built a customer support agent the way real teams do:
+
+| Part | What you built |
+|---|---|
+| Part 1 | An agent, tools, and a team of agents, tried in `adk web` |
+| Part 2 | A Runner, sessions, state, saved conversations, a service, an HTTP API, tests and evals |
+
+### Where to go next
+
+- **`output_key`**: save an agent's whole answer into the state automatically.
+- **State prefixes**: `user:` and `app:` keys that are shared across sessions.
+- **Guardrails**: callbacks that check messages before they reach the model.
+- **Deploy**: run the API on Google Cloud Run.
+
+The ADK docs: https://adk.dev

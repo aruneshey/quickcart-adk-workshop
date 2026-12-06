@@ -1,0 +1,261 @@
+{
+  "eval_set_id": "shop_support",
+  "name": "QuickCart support",
+  "description": "Questions a QuickCart customer asks, with the tools the agent should use and a good answer.",
+  "eval_cases": [
+    {
+      "eval_id": "greeting",
+      "conversation": [
+        {
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Hi!"
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "Hello Alice! Welcome to QuickCart customer support. I can help you with your orders, like where an order is and when it arrives, and with our products, like price, stock and features. How can I help you today?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": []
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "shop_agent",
+        "user_id": "eval_user",
+        "state": {
+          "customer_name": "Alice"
+        }
+      }
+    },
+    {
+      "eval_id": "order_status",
+      "conversation": [
+        {
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Where is my order ORD-1001?"
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "Your order ORD-1001 for the wireless earbuds has shipped and will arrive on Friday."
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_order_status",
+                "args": {
+                  "order_id": "ORD-1001"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "shop_agent",
+        "user_id": "eval_user",
+        "state": {
+          "customer_name": "Alice"
+        }
+      }
+    },
+    {
+      "eval_id": "unknown_order",
+      "conversation": [
+        {
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Where is my order ORD-9999?"
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "I couldn't find an order with the number ORD-9999. Could you check the number?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_order_status",
+                "args": {
+                  "order_id": "ORD-9999"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "shop_agent",
+        "user_id": "eval_user",
+        "state": {
+          "customer_name": "Alice"
+        }
+      }
+    },
+    {
+      "eval_id": "product_price",
+      "conversation": [
+        {
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "How much is the smartwatch?"
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "The smartwatch costs $249, but it is out of stock right now."
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_product_info",
+                "args": {
+                  "product_name": "smartwatch"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "shop_agent",
+        "user_id": "eval_user",
+        "state": {
+          "customer_name": "Alice"
+        }
+      }
+    },
+    {
+      "eval_id": "that_item_follow_up",
+      "conversation": [
+        {
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Where is my order ORD-1003?"
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "Your order ORD-1003 for the smartwatch is being packed."
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_order_status",
+                "args": {
+                  "order_id": "ORD-1003"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Is that item waterproof?"
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "Yes, the smartwatch is waterproof."
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_product_info",
+                "args": {
+                  "product_name": "Smartwatch"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "shop_agent",
+        "user_id": "eval_user",
+        "state": {
+          "customer_name": "Alice"
+        }
+      }
+    },
+    {
+      "eval_id": "off_topic",
+      "conversation": [
+        {
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What is the capital of France?"
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "I'm sorry, but I can only help with questions about your QuickCart orders and our products."
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": []
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "shop_agent",
+        "user_id": "eval_user",
+        "state": {
+          "customer_name": "Alice"
+        }
+      }
+    }
+  ]
+}
