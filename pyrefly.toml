@@ -1,0 +1,4 @@
+# Editor settings for Pyrefly (type checking in VS Code / Antigravity).
+# Use this project's folder and virtual environment, even if a parent folder has its own config.
+search-path = ["."]
+python-interpreter-path = ".venv/bin/python"

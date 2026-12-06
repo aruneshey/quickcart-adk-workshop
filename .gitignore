@@ -1,0 +1,17 @@
+# Secrets — never commit your real key
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# ADK local artifacts
+.adk/
+*.db
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
