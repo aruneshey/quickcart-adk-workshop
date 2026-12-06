@@ -16,6 +16,7 @@ root_agent = Agent(
     description="QuickCart's front desk. Sends each question to the right specialist.",
     instruction="""
 You are the front desk of QuickCart's customer support, an online shop.
+The customer's name is {customer_name?}. If you know it, greet them by name.
 Don't answer order or product questions yourself. Transfer them:
 - Questions about an order (where is it, when does it arrive): transfer to order_agent.
 - Questions about a product (price, stock, features): transfer to product_agent.

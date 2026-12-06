@@ -1,7 +1,7 @@
 """Chat with the shop agent in the terminal.
 
 Each customer has their own conversations (sessions).
-A new session starts with an empty memory.
+Every new session starts with some state: facts the agent can use, like your name.
 
 Usage:
     python chat.py
@@ -11,6 +11,7 @@ While chatting, type:
     /sessions   list your conversations
     /switch 2   go back to conversation number 2
     /history    see everything this conversation remembers
+    /state      see the state of this conversation
     quit        stop
 """
 
@@ -38,10 +39,14 @@ async def ask(runner: Runner, user_id: str, session_id: str, question: str) -> s
     return answer
 
 
-async def new_session(session_service: InMemorySessionService, user_id: str) -> str:
-    """Creates a new, empty conversation and returns its ID."""
+async def new_session(session_service: InMemorySessionService, user_id: str, name: str) -> str:
+    """Creates a new conversation and returns its ID."""
+    # State is a dictionary stored in the session. We fill it in when the session starts.
+    # The agents' instructions read it with {customer_name?}.
+    initial_state = {"customer_name": name}
+
     # We don't pass a session_id, so ADK makes up a unique one for us.
-    session = await session_service.create_session(app_name=app.name, user_id=user_id)
+    session = await session_service.create_session(app_name=app.name, user_id=user_id, state=initial_state)
     print(f"(Started a new conversation: {session.id})")
     return session.id
 
@@ -69,15 +74,27 @@ async def show_history(session_service: InMemorySessionService, user_id: str, se
     print("---")
 
 
+async def show_state(session_service: InMemorySessionService, user_id: str, session_id: str) -> None:
+    """Prints the state stored in one session."""
+    session = await session_service.get_session(app_name=app.name, user_id=user_id, session_id=session_id)
+    if session is None:
+        return
+    print(f"\n--- State of conversation {session_id} ---")
+    for key, value in session.state.items():
+        print(f"  {key} = {value!r}")
+    print("---")
+
+
 async def main() -> None:
     session_service = InMemorySessionService()
     runner = Runner(app=app, session_service=session_service)
 
     # The user ID says WHO is chatting. Each customer has their own sessions.
-    user_id = input("Your name: ").strip().lower() or "student"
-    session_id = await new_session(session_service, user_id)
+    name = input("Your name: ").strip().title() or "Student"
+    user_id = name.lower()
+    session_id = await new_session(session_service, user_id, name)
 
-    print("QuickCart support. Commands: /new  /sessions  /switch N  /history  quit")
+    print("QuickCart support. Commands: /new  /sessions  /switch N  /history  /state  quit")
     try:
         while True:
             question = input("\nYou: ").strip()
@@ -87,7 +104,7 @@ async def main() -> None:
                 continue
 
             if question == "/new":
-                session_id = await new_session(session_service, user_id)
+                session_id = await new_session(session_service, user_id, name)
             elif question == "/sessions":
                 for number, sid in enumerate(await list_session_ids(session_service, user_id), start=1):
                     marker = "  <- you are here" if sid == session_id else ""
@@ -102,6 +119,8 @@ async def main() -> None:
                     print("Type /sessions to see the numbers, then for example: /switch 1")
             elif question == "/history":
                 await show_history(session_service, user_id, session_id)
+            elif question == "/state":
+                await show_state(session_service, user_id, session_id)
             else:
                 print(await ask(runner, user_id, session_id, question))
     except (KeyboardInterrupt, EOFError):

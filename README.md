@@ -1135,3 +1135,108 @@ async def ask(runner, user_id, session_id, question): ...
 ```bash
 git checkout step-09-session-state
 ```
+
+---
+
+## Step 09: State: facts the app remembers
+
+Events are the conversation: everything that was said.
+But some things are better kept as plain facts, like *"this customer's name is Alice"*.
+In ADK those facts live in the session's **state**.
+
+### What changed
+
+```text
+chat.py                       ← changed: puts your name into the state, and adds /state
+shop_agent/agent.py           ← changed: the instruction uses {customer_name?}
+shop_agent/sub_agents/*.py    ← changed: the same
+```
+
+```text
+Your name: alice
+(Started a new conversation: abc93f41-2308-49fb-a17c-798cce79b8e4)
+
+You: Hi!
+shop_agent: Hello Alice! Welcome to QuickCart customer support. I can help with your orders and our products.
+
+You: /state
+--- State of conversation abc93f41-2308-49fb-a17c-798cce79b8e4 ---
+  customer_name = 'Alice'
+---
+```
+
+You never told the agent your name in the chat, yet it said *"Hello Alice!"*.
+
+### What is state?
+
+**State** is a dictionary (keys and values) stored inside a session:
+
+```python
+{"customer_name": "Alice"}
+```
+
+| | Events | State |
+|---|---|---|
+| What | Everything that happened, in order | A few facts, by name |
+| Example | *"user: Where is ORD-1001?"* | `customer_name = "Alice"` |
+| Grows | With every message | Only when something sets a key |
+
+### The code
+
+**1. Give a new session some starting state** with `state=`:
+
+```python
+initial_state = {"customer_name": name}
+session = await session_service.create_session(app_name=app.name, user_id=user_id, state=initial_state)
+```
+
+**2. Use the state in an instruction** with curly braces. Before calling the model,
+ADK replaces `{customer_name?}` with the value from the state:
+
+```python
+instruction="""
+You are the front desk of QuickCart's customer support, an online shop.
+The customer's name is {customer_name?}. If you know it, greet them by name.
+...
+"""
+```
+
+The model actually sees: *"The customer's name is Alice."*
+
+**Why the `?`** It makes the key **optional**. Without it, ADK stops with an error when the key
+is missing, for example in `adk web`, where nobody sets `customer_name`.
+With `?`, a missing key just becomes empty text.
+
+**3. Read the state** from the session:
+
+```python
+session = await session_service.get_session(app_name=app.name, user_id=user_id, session_id=session_id)
+print(session.state)          # {'customer_name': 'Alice'}
+```
+
+### Try it
+
+1. Start as `alice` and say *"Hi!"*. Then `/state`.
+2. Ask *"What is my name?"*.
+3. Type `/new`. The new conversation also knows your name. Why? (Look at `new_session`.)
+
+### Exercise
+
+1. **Add a fact.** Add `"membership": "gold"` to `initial_state`, and add a line to the
+   order agent's instruction: *"The customer is a {membership?} member. Gold members get free shipping."*
+   Ask *"Do I pay for shipping?"*.
+2. **Remove the `?`.** Change `{customer_name?}` to `{customer_name}` and run `adk web`.
+   What error do you get? Put the `?` back.
+
+### What you learned
+
+- **State** is a dictionary of facts stored in a session.
+- `create_session(..., state={...})` sets the starting state.
+- `{key?}` in an instruction is replaced with the value from the state.
+- `session.state` lets your code read it.
+
+### Next step
+
+```bash
+git checkout step-10-tools-update-state
+```
