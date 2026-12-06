@@ -1473,3 +1473,119 @@ Our functions now work with in-memory, SQLite, or any other session service.
 ```bash
 git checkout step-12-service
 ```
+
+---
+
+## Step 12: Put the Runner and sessions in one place
+
+Look at `chat.py` from step 11 and `run.py` from step 06: both create a Runner, a session
+service and a message, and both loop over events. The same code in two places.
+Next step we add a web API: that would be a **third** copy.
+
+In this step we move all the ADK work into **one class**, `SupportService`.
+Everything else just uses it.
+
+### What changed
+
+```text
+service.py      ← new: SupportService, the one place that talks to ADK
+chat.py         ← changed: much shorter, only input and printing
+run.py          ← changed: uses SupportService too
+shop_agent/     (unchanged)
+```
+
+```text
+          chat.py      run.py      api.py (step 13)
+              \          |          /
+               \         |         /
+                 SupportService          ← service.py
+                /               \
+            Runner          session service
+               |
+           shop_agent (the agents)
+```
+
+Run it like before. Everything works the same:
+
+```bash
+python chat.py
+python run.py "Is the smartwatch in stock?"
+```
+
+```text
+You: Is the smartwatch in stock?
+
+  (tools used: transfer_to_agent, get_product_info)
+
+product_agent: No, the smartwatch is currently out of stock.
+```
+
+### The service: `service.py`
+
+| Method | What it does |
+|---|---|
+| `start_conversation(user_id, customer_name)` | Creates a session (with `customer_name` in the state) and returns its ID |
+| `list_conversations(user_id)` | Returns the user's session IDs, oldest first |
+| `ask(user_id, session_id, text)` | Sends a message, returns a `Reply` |
+| `get_history(user_id, session_id)` | Returns the conversation as a list of `HistoryLine`s |
+| `get_state(user_id, session_id)` | Returns the session's state as a dictionary |
+| `close()` | Closes the Runner |
+
+**1. Plain results.** `ask()` returns a small **dataclass** instead of printing.
+The caller decides what to do with it: print it (chat), or send it as JSON (API, next step):
+
+```python
+@dataclass
+class Reply:
+    agent: str                  # which agent answered
+    text: str                   # the answer
+    tools_used: list[str] = field(default_factory=list)
+```
+
+```python
+reply = await service.ask(user_id, session_id, question)
+print(f"{reply.agent}: {reply.text}")
+```
+
+**2. A clear error.** Asking about a conversation that doesn't exist raises our own error,
+not a confusing ADK one. The API will turn it into *"404 Not Found"*:
+
+```python
+class ConversationNotFoundError(Exception):
+    """Raised when a user asks about a conversation that doesn't exist."""
+```
+
+**3. The session service can be swapped.** By default the service saves to SQLite.
+`run.py` only asks one question, so it passes an in-memory one instead:
+
+```python
+service = SupportService()                                            # chat.py: saved in sessions.db
+service = SupportService(session_service=InMemorySessionService())    # run.py: kept in memory
+```
+
+Tests (step 14) use the same trick.
+
+### Try it
+
+1. Run `python chat.py` and use every command: `/new`, `/sessions`, `/switch 1`, `/history`, `/state`.
+2. Read `chat.py` from top to bottom. Can you find a single ADK import? (There isn't one.)
+
+### Exercise
+
+1. **Add a method.** Add `delete_conversation(user_id, session_id)` to `SupportService`.
+   (Hint: `self.session_service.delete_session(app_name=app.name, user_id=..., session_id=...)`.)
+   Then add a `/delete` command to `chat.py` that deletes the current conversation and starts a new one.
+2. **Find the error.** In a Python shell, call `ask()` with a made-up session ID. Which error do you get?
+
+### What you learned
+
+- A **service** class keeps all the ADK code (Runner, sessions, events) in **one place**.
+- The service returns plain data (`Reply`, `HistoryLine`), not printed text.
+- Our own `ConversationNotFoundError` makes errors easy to understand and handle.
+- Passing the session service in makes the class easy to reuse and to test.
+
+### Next step
+
+```bash
+git checkout step-13-api
+```
