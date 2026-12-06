@@ -1775,7 +1775,7 @@ tests/
   test_api.py         ← new: the web API with a fake service
   test_live.py        ← new: one real end-to-end test (skipped unless you ask)
 requirements-dev.txt  ← new: requirements.txt plus pytest
-pytest.ini            ← new: tells pytest where the tests are
+pytest.ini            ← new: tells pytest where the tests are, and hides library warnings
 ```
 
 ### Run the tests
@@ -1873,6 +1873,10 @@ $env:RUN_LIVE_TESTS="1"; pytest tests/test_live.py
 ```
 
 Run it before a release, not after every small change.
+
+> **Where are the warnings?** When ADK talks to Gemini it prints notices like *"this feature is experimental"*.
+> They come from the libraries, not from our code, so `pytest.ini` hides them (`filterwarnings`).
+> To see them anyway: `pytest -W default`.
 
 ### Try it
 
