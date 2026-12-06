@@ -890,3 +890,133 @@ For each one, look at the lines before the answer. Which agents were involved? W
 ```bash
 git checkout step-07-sessions
 ```
+
+---
+
+## Step 07: A session is one conversation
+
+In step 06's exercise, the agent forgot your first question: every `python run.py`
+started a **new** session. A real chat needs the agent to remember what was said.
+In this step we keep **one session** for the whole chat.
+
+### New file: `chat.py`
+
+```text
+chat.py         ← new: a chat in the terminal, all in one session
+run.py          (unchanged: one question, then exit)
+shop_agent/     (unchanged)
+```
+
+Start it:
+
+```bash
+python chat.py
+```
+
+```text
+QuickCart support. Type /history to see the session, or quit to stop.
+
+You: Where is my order ORD-1001?
+order_agent: Your order for the wireless earbuds (ORD-1001) has shipped and is scheduled to arrive this Friday!
+
+You: When does it arrive?
+order_agent: It is scheduled to arrive this Friday!
+
+You: What did I ask you first?
+order_agent: You first asked, "Where is my order ORD-1001?"
+```
+
+The agent knows that *"it"* means order ORD-1001, because both messages are in the **same session**.
+
+### What is a session?
+
+A **session** is one conversation between one user and the app. It stores every **event**:
+each message, each transfer, each tool call and each answer.
+
+Before each answer, the Runner sends the session's events to the model as the
+**conversation history**. That's how the agent "remembers": it rereads the conversation every time.
+
+Type `/history` in the chat to see what our session holds:
+
+```text
+--- Session 'chat-1' has 10 events ---
+  user: Where is my order ORD-1001?
+  shop_agent called transfer_to_agent
+  transfer_to_agent returned a result
+  order_agent called get_order_status
+  get_order_status returned a result
+  order_agent: Your order for the wireless earbuds (ORD-1001) has shipped and is scheduled to arrive this Friday!
+  user: When does it arrive?
+  order_agent: It is scheduled to arrive this Friday!
+  ...
+```
+
+### The code: what's different from `run.py`
+
+**1. Fixed IDs.** Every message uses the same user and the same session:
+
+```python
+USER_ID = "student"
+SESSION_ID = "chat-1"
+```
+
+**2. Create the session once**, before the chat starts, not once per message:
+
+```python
+await session_service.create_session(app_name=app.name, user_id=USER_ID, session_id=SESSION_ID)
+```
+
+**3. A loop.** We keep asking for messages until you type `quit`.
+One Runner and one session service serve the whole chat:
+
+```python
+while True:
+    question = input("\nYou: ").strip()
+    ...
+    print(await ask(runner, question))
+```
+
+**4. `ask()` returns only the answer**, and also handles errors.
+If something goes wrong, ADK puts the reason in `event.error_message`, and we show it instead of staying silent:
+
+```python
+if event.error_message:
+    answer = f"Something went wrong: {event.error_message}"
+```
+
+**5. Reading a session back.** `/history` uses `get_session` to load the stored session and print its events:
+
+```python
+session = await session_service.get_session(app_name=app.name, user_id=USER_ID, session_id=SESSION_ID)
+for event in session.events:
+    ...
+```
+
+### Try it
+
+1. Ask about an order, then ask a follow-up that uses *"it"*.
+2. Ask about the smartwatch, then *"and is it in stock?"*.
+3. Type `/history` after each answer. Watch the list of events grow.
+
+### Exercise
+
+1. **Where is the session stored?** Ask a question, type `quit`, then start `python chat.py` again.
+   Ask *"What did I ask you before?"*. The agent doesn't know. Why?
+   (Hint: look at the name `InMemorySessionService`. When the program stops, its memory is gone.
+   We fix this in step 11.)
+2. **Count the events.** After each answer, how many events did one question add?
+   Why does an order question add more events than *"Hi!"*?
+
+### What you learned
+
+- A **session** is one conversation. It stores every **event**.
+- Reuse the **same session ID** for every message, and the agent remembers the conversation.
+- The Runner sends the session's history to the model before each answer.
+- `get_session` loads a session so you can look inside it.
+- `InMemorySessionService` forgets everything when the program stops.
+
+### Next step
+
+```bash
+git checkout step-08-many-sessions
+```
