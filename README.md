@@ -127,3 +127,95 @@ You're ready when every line has a green tick:
 ```bash
 git checkout step-01-simple-agent
 ```
+
+---
+
+## Step 01: Your first agent
+
+In this step you meet your first agent. It's only a few lines of Python.
+
+### New files
+
+```text
+shop_agent/
+├── __init__.py   # tells Python "this folder is a package"
+└── agent.py      # our agent lives here
+```
+
+### The code
+
+Open [`shop_agent/agent.py`](shop_agent/agent.py):
+
+```python
+from google.adk.agents import Agent
+
+root_agent = Agent(
+    name="shop_agent",
+    model="gemini-3.8-flash",
+    instruction="""
+You are a friendly customer support assistant for QuickCart, an online shop.
+Answer the customer's questions politely and keep your replies short.
+If you don't know something, say so. Never make up order details.
+""",
+)
+```
+
+An agent needs just three things:
+
+| Part | Meaning |
+|---|---|
+| `name` | The agent's name. Use lowercase letters and `_`, no spaces. |
+| `model` | Which Gemini model does the thinking. |
+| `instruction` | Plain English telling the agent who it is and how to behave. |
+
+Why is it called `root_agent`? ADK looks for a variable with exactly this name.
+Later, when we have several agents, the *root* agent is the one the customer talks to first.
+
+### Run it
+
+Make sure your virtual environment is active (your prompt starts with `(.venv)`), then start ADK's chat page:
+
+```bash
+adk web
+```
+
+1. Open http://localhost:8000 in your browser.
+2. Choose **shop_agent** in the menu at the top left.
+3. Type a message and press Enter.
+
+To stop the server, go back to the terminal and press `Ctrl+C`.
+
+> 💡 You can also chat in the terminal: `adk run shop_agent` (type `exit` to quit).
+
+### Try these messages
+
+| Type this | What to notice |
+|---|---|
+| `Hi! What can you help me with?` | The agent introduces itself as QuickCart support. |
+| `Where is my order ORD-1001?` | It says it can't check. The agent has **no way to see orders yet**. In step 02 we fix that with a *tool*. |
+| `What is the capital of France?` | It answers, even though this isn't about shopping. |
+
+### Exercise
+
+Make the agent stay on topic.
+
+1. Add this line to the end of the `instruction`:
+   ```text
+   Only answer questions about QuickCart and shopping. Politely refuse anything else.
+   ```
+2. Stop the server (`Ctrl+C`), start it again (`adk web`) and click **+ New Session**.
+3. Ask `What is the capital of France?` again. What changed?
+
+You just changed how the agent behaves **without writing any new code**, only by changing its instruction.
+
+### What you learned
+
+- An agent is a **model** plus an **instruction**.
+- ADK finds your agent through the `root_agent` variable.
+- `adk web` gives you a chat page to test your agent.
+
+### Next step
+
+```bash
+git checkout step-02-tools
+```
