@@ -589,3 +589,165 @@ that runs the agent from our own code.
 ```bash
 git checkout step-05-project-layout
 ```
+
+---
+
+# Part 2: Production ready
+
+In Part 1 everything lived in one file, and ADK's chat page ran our agent for us.
+That's great for learning, but a real app needs more: code that's easy to find and change,
+settings that can differ between your laptop and a server, and the agent running inside **our own** program.
+
+We build that one small step at a time.
+
+## Step 05: Organize the code like a real project
+
+`agent.py` has grown to about 100 lines: data, tools and three agents all in one file.
+In this step we **move code into separate files**, so each file has one job.
+
+The agent **behaves exactly the same** as in step 04. This is called *refactoring*:
+changing how code is organized without changing what it does.
+
+### The new layout
+
+```text
+shop_agent/
+├── __init__.py
+├── agent.py               # the front desk agent + the App
+├── config.py              # settings, read from .env
+├── data.py                # the pretend database (ORDERS, PRODUCTS)
+├── tools/
+│   ├── __init__.py        # collects all tools in one place
+│   ├── order_tools.py     # get_order_status
+│   └── product_tools.py   # get_product_info
+└── sub_agents/
+    ├── __init__.py
+    ├── order_agent.py     # the order specialist
+    └── product_agent.py   # the product specialist
+```
+
+| If you want to... | ...open this file |
+|---|---|
+| change the model | `.env` (or `config.py` for the default) |
+| add an order or a product | `data.py` |
+| fix an order tool | `tools/order_tools.py` |
+| fix a product tool | `tools/product_tools.py` |
+| add a new kind of tool (e.g. refunds) | a new file in `tools/`, then add it to `tools/__init__.py` |
+| change how a specialist behaves | `sub_agents/order_agent.py` or `sub_agents/product_agent.py` |
+| change the routing | `agent.py` |
+
+### How the files connect
+
+Files use each other with `import`:
+
+```python
+# sub_agents/order_agent.py
+from shop_agent.config import MODEL
+from shop_agent.tools import get_order_status
+```
+
+```python
+# agent.py
+from shop_agent.sub_agents.order_agent import order_agent
+from shop_agent.sub_agents.product_agent import product_agent
+```
+
+`from shop_agent.config import MODEL` means *"from the file `shop_agent/config.py`, bring in `MODEL`"*.
+
+### New: a `tools/` folder
+
+A real shop ends up with many tools: orders, products, refunds, accounts…
+One big `tools.py` would grow messy, so tools get **their own folder**, with **one file per area**:
+
+```python
+# tools/order_tools.py
+from shop_agent.data import ORDERS
+
+def get_order_status(order_id: str) -> dict:
+    ...
+```
+
+`tools/__init__.py` **collects** every tool, so other files don't need to know which file a tool lives in:
+
+```python
+# tools/__init__.py
+from shop_agent.tools.order_tools import get_order_status
+from shop_agent.tools.product_tools import get_product_info
+```
+
+That's why the agents can simply write `from shop_agent.tools import get_order_status`.
+If we later move a tool to another file, only `tools/__init__.py` changes, not the agents.
+
+### New: settings in `config.py`
+
+Until now, `"gemini-3.8-flash"` was written in three places. Now it's written **once**:
+
+```python
+# config.py
+load_dotenv(Path(__file__).parent.parent / ".env")
+
+MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+```
+
+`os.getenv("GEMINI_MODEL", "gemini-3.8-flash")` means *"use the `GEMINI_MODEL` setting if there is one,
+otherwise use `gemini-3.8-flash`"*. Every agent uses `model=MODEL`.
+
+On a server you don't copy a `.env` file. You set **environment variables** instead, and the code doesn't change.
+That's why settings belong in the environment, not in the code.
+
+`.env.example` has a new, optional line:
+
+```dotenv
+GEMINI_MODEL=gemini-3.8-flash
+```
+
+### New: the `App`
+
+At the bottom of `agent.py`, the team is wrapped in an **App**:
+
+```python
+app = App(
+    name="shop_agent",
+    root_agent=root_agent,
+    context_cache_config=ContextCacheConfig(),
+)
+```
+
+- An **App** is the whole application: the root agent plus settings that apply to the whole team.
+  `adk web` uses `app` when it finds one, and in the next steps our own code will too.
+- `name` must match the folder name, `shop_agent`.
+- `context_cache_config` lets Gemini reuse ("cache") the start of each prompt that doesn't change,
+  which saves money in a busy app. In step 04 ADK printed a warning that this setting was missing;
+  now the warning is gone.
+
+### Run it
+
+Nothing changes for running:
+
+```bash
+adk web
+```
+
+Try the step 04 messages again. The answers should look the same as before.
+
+### Exercise
+
+1. **Switch the model without touching code.** In your `.env`, set `GEMINI_MODEL=gemini-2.5-flash`.
+   Restart `adk web` and chat. Then set it back to `gemini-3.8-flash`.
+2. **Add a product in the right place.** Add the laptop bag to `PRODUCTS` in `data.py`:
+   ```python
+   "laptop bag": {"price": 39, "in_stock": True, "about": "Fits laptops up to 15 inches, water-resistant."},
+   ```
+   Which files did you have to change? (Answer: only `data.py`.)
+
+### What you learned
+
+- **One job per file** makes code easier to find, change and test.
+- **Settings live in the environment** (`.env` on your laptop, environment variables on a server), read in one place: `config.py`.
+- An **App** wraps the agent team with settings for the whole application.
+
+### Next step
+
+```bash
+git checkout step-06-runner
+```
