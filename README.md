@@ -1589,3 +1589,165 @@ Tests (step 14) use the same trick.
 ```bash
 git checkout step-13-api
 ```
+
+---
+
+## Step 13: Serve the agent as an HTTP API
+
+A terminal chat is fine for us, but customers use a **website** or a **phone app**.
+Those apps talk to servers over **HTTP**. In this step we put our service behind an
+**HTTP API**, using **FastAPI** (a popular Python web framework).
+
+### What changed
+
+```text
+api.py              ← new: the web API, built on SupportService
+requirements.txt    ← changed: fastapi and uvicorn
+service.py          (unchanged!)
+```
+
+`service.py` didn't change at all. That's the payoff of step 12.
+
+Install the new packages (they usually come with google-adk already, but now we list them ourselves):
+
+```bash
+pip install -r requirements.txt
+```
+
+### Run the server
+
+```bash
+uvicorn api:app --reload
+```
+
+- `uvicorn` is the **web server**: it listens for HTTP requests.
+- `api:app` means *"the variable `app` in the file `api.py`"*.
+- `--reload` restarts the server when you save a file. (Use it only while developing.)
+
+Now open **http://127.0.0.1:8000/docs**. FastAPI made a page where you can try every
+endpoint with a **Try it out** button.
+
+### The endpoints
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/health` | Says the server is running |
+| `POST` | `/users/{user_id}/conversations` | Starts a conversation |
+| `GET` | `/users/{user_id}/conversations` | Lists a user's conversations |
+| `POST` | `/users/{user_id}/conversations/{session_id}/messages` | Sends a message, returns the reply |
+| `GET` | `/users/{user_id}/conversations/{session_id}/history` | The conversation's history |
+| `GET` | `/users/{user_id}/conversations/{session_id}/state` | The conversation's state |
+
+### Try it with curl
+
+In a **second terminal** (keep the server running in the first):
+
+```bash
+# 1. Start a conversation for alice
+curl -X POST localhost:8000/users/alice/conversations \
+  -H "content-type: application/json" -d '{"customer_name": "Alice"}'
+```
+
+```json
+{"session_id": "0768eb52-ef0c-48ad-b952-8da339b9267a"}
+```
+
+```bash
+# 2. Send a message (use your own session_id)
+curl -X POST localhost:8000/users/alice/conversations/0768eb52-ef0c-48ad-b952-8da339b9267a/messages \
+  -H "content-type: application/json" -d '{"text": "Where is my order ORD-1001?"}'
+```
+
+```json
+{"agent": "order_agent",
+ "text": "Hi Alice! Your order ORD-1001 for Wireless earbuds has shipped and is scheduled to arrive this Friday.",
+ "tools_used": ["transfer_to_agent", "get_order_status"]}
+```
+
+On Windows PowerShell, use the `/docs` page instead of curl.
+
+### The code
+
+**1. One service for the whole server.** The `lifespan` function runs when the server
+starts (before `yield`) and when it stops (after `yield`):
+
+```python
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.service = SupportService()
+    yield
+    await app.state.service.close()
+```
+
+**2. Each endpoint gets the service with `Depends`.** FastAPI calls `get_service` for us.
+In step 14, tests swap `get_service` for a fake one:
+
+```python
+def get_service(request: Request) -> SupportService:
+    return request.app.state.service
+
+@app.post("/users/{user_id}/conversations/{session_id}/messages")
+async def send_message(user_id: str, session_id: str, body: Message,
+                       service: SupportService = Depends(get_service)) -> Reply:
+    ...
+```
+
+**3. FastAPI checks the input.** A message must have between 1 and 2000 characters.
+Anything else is rejected with **422** before our code even runs:
+
+```python
+class Message(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+```
+
+**4. Our error becomes a 404.** Remember `ConversationNotFoundError` from step 12?
+
+```python
+    try:
+        return await service.ask(user_id, session_id, body.text)
+    except ConversationNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+```
+
+**5. The `Reply` dataclass becomes JSON** automatically, because the function says it returns a `Reply`.
+
+### HTTP status codes we use
+
+| Code | Means | When |
+|---|---|---|
+| 200 | OK | Everything worked |
+| 201 | Created | A conversation was started |
+| 404 | Not Found | That user has no conversation with that ID |
+| 422 | Unprocessable | The request body is wrong (for example an empty message) |
+
+> **In a real shop**, the `user_id` would **not** be in the URL, where anyone could change it.
+> It would come from the customer's login (for example a token in a header).
+> We keep it in the URL so you can see how sessions work.
+
+### Try it
+
+1. Start a conversation in `/docs`, send *"Where is my order ORD-1003?"*, then *"Is that item waterproof?"*.
+2. Look at `/history` and `/state` for that conversation.
+3. Ask for the same conversation's history with `bob` as the user. What do you get? Why?
+4. Send an empty message (`"text": ""`). Which status code do you get?
+
+### Exercise
+
+1. **Add an endpoint.** If you did the step 12 exercise (`delete_conversation`), add
+   `DELETE /users/{user_id}/conversations/{session_id}`. Return status code 204.
+2. **Restart test.** Start a conversation, stop the server (Ctrl+C), start it again,
+   and get the history. Is it still there? Which step made that work?
+
+### What you learned
+
+- An **HTTP API** lets any app (web, mobile) use our agent.
+- **FastAPI** turns Python functions into endpoints, checks input, and makes a `/docs` page.
+- `uvicorn` is the web server that runs it.
+- `lifespan` creates and closes the service once; `Depends` hands it to each endpoint.
+- The API is a thin layer: all the real work is still in `SupportService`.
+
+### Next step
+
+```bash
+git checkout step-14-tests
+```
