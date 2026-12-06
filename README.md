@@ -1240,3 +1240,122 @@ print(session.state)          # {'customer_name': 'Alice'}
 ```bash
 git checkout step-10-tools-update-state
 ```
+
+---
+
+## Step 10: Tools that save facts to state
+
+In step 09 **our code** put facts into the state when a session started.
+In this step a **tool** saves facts into the state while the chat is running.
+Then every agent in the team can use them.
+
+### The problem
+
+```text
+You: Where is my order ORD-1003?
+order_agent: Your Smartwatch (ORD-1003) is being packed.
+
+You: Is that item waterproof?
+```
+
+*"That item"* is the smartwatch, but the product agent has to dig that out of the conversation,
+and sometimes it guesses wrong. Better: when `get_order_status` finds an order,
+it **writes it down** in the state.
+
+### What changed
+
+```text
+shop_agent/tools/order_tools.py   ← changed: saves the order into the state
+shop_agent/agent.py               ← changed: uses {last_order_item?}
+shop_agent/sub_agents/*.py        ← changed: use {last_order_id?} and {last_order_item?}
+```
+
+```text
+You: Where is my order ORD-1003?
+order_agent: Your Smartwatch (ORD-1003) is currently being packed.
+
+You: /state
+--- State of conversation b7a42a98-76b1-4ef3-b0c5-026f6c97fb88 ---
+  customer_name = 'Alice'
+  last_order_id = 'ORD-1003'
+  last_order_item = 'Smartwatch'
+---
+
+You: Is that item waterproof?
+product_agent: Yes, Alice, the smartwatch is waterproof!
+
+You: And when will my order arrive?
+order_agent: Your order ORD-1003 is currently being packed, so an exact delivery date isn't available just yet.
+```
+
+### The code
+
+**1. Ask ADK for the tool context.** Add a parameter named exactly `tool_context`:
+
+```python
+from google.adk.tools import ToolContext
+
+def get_order_status(order_id: str, tool_context: ToolContext) -> dict:
+```
+
+ADK fills in `tool_context` itself. The model never sees this parameter: it still only
+gives `order_id`. (It isn't in the docstring's `Args` for the same reason.)
+
+**2. Write to the state** like a dictionary:
+
+```python
+    tool_context.state["last_order_id"] = order_id.upper()
+    tool_context.state["last_order_item"] = order["item"]
+    return order
+```
+
+ADK saves these changes into the session together with the tool's result.
+
+**3. Read them in the instructions**, like in step 09:
+
+```python
+# product_agent
+The item in the customer's last order: {last_order_item?}.
+If they ask about "my item" or "that item", look up that product.
+```
+
+```python
+# order_agent
+The last order the customer asked about: {last_order_id?}.
+If they say "my order" without a number, use that one. If there is none, ask for the number.
+```
+
+### Who writes to the state?
+
+| Who | When | Example |
+|---|---|---|
+| Your code | When the session is created (step 09) | `customer_name` |
+| A tool | While the chat runs (this step) | `last_order_id`, `last_order_item` |
+
+### Try it
+
+1. Ask *"Where is my order ORD-1003?"*, then type `/state`.
+2. Ask *"Is that item waterproof?"* and *"How much does it cost?"*.
+3. Ask *"When will my order arrive?"* with no number.
+4. Start a `/new` conversation and type `/state`. The order facts are gone. Why?
+
+### Exercise
+
+1. **Save only good results.** Ask about `ORD-9999` (it doesn't exist), then type `/state`.
+   Was anything saved? Find the line in `get_order_status` that makes sure of that.
+2. **Count lookups.** Make `get_product_info` also take `tool_context`, and keep a count:
+   `tool_context.state["products_looked_up"] = tool_context.state.get("products_looked_up", 0) + 1`.
+   Ask about two products and check `/state`.
+
+### What you learned
+
+- A tool gets the session through a `tool_context: ToolContext` parameter.
+- `tool_context.state[...] = ...` saves a fact into the session's state.
+- Facts saved by one agent's tool can be used by **every** agent's instruction.
+- The model never sees the `tool_context` parameter.
+
+### Next step
+
+```bash
+git checkout step-11-saved-sessions
+```

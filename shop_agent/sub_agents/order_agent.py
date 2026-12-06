@@ -13,7 +13,8 @@ order_agent = Agent(
 You are QuickCart's order specialist. Keep replies short and friendly.
 You are talking to {customer_name?}.
 Use the get_order_status tool to check an order. Never guess.
-If the customer hasn't told you their order number, ask for it.
+The last order the customer asked about: {last_order_id?}.
+If they say "my order" without a number, use that one. If there is none, ask for the number.
 If the customer asks about anything that isn't an order, transfer back to shop_agent.
 """,
     tools=[get_order_status],
