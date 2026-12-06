@@ -751,3 +751,142 @@ Try the step 04 messages again. The answers should look the same as before.
 ```bash
 git checkout step-06-runner
 ```
+
+---
+
+## Step 06: Run the agent from your own code
+
+Until now, `adk web` ran our agent. A real app (a website, a mobile app, a help-desk system)
+can't use ADK's chat page. It needs to run the agent **from its own code**.
+That's the job of a **Runner**.
+
+### New file: `run.py`
+
+```text
+run.py          ← new: runs the agent from Python
+shop_agent/     (unchanged)
+```
+
+Run it with a question:
+
+```bash
+python run.py "Where is my order ORD-1001?"
+```
+
+You'll see every step the agent takes, not just the answer:
+
+```text
+You: Where is my order ORD-1001?
+
+  [shop_agent] calls transfer_to_agent {'agent_name': 'order_agent'}
+  [shop_agent] transfer_to_agent returned {'result': None}
+  [order_agent] calls get_order_status {'order_id': 'ORD-1001'}
+  [order_agent] get_order_status returned {'item': 'Wireless earbuds', 'status': 'shipped', 'arrives': 'Friday'}
+
+order_agent: Your order ORD-1001 for Wireless earbuds has shipped and is scheduled to arrive this Friday!
+```
+
+### The code, step by step
+
+Open [`run.py`](run.py). The important part is the `ask` function:
+
+**1. A session service: a place to keep conversations**
+
+```python
+session_service = InMemorySessionService()
+```
+
+"In memory" means conversations are kept in the computer's memory while the program runs.
+We look at sessions properly in step 07.
+
+**2. The Runner**
+
+```python
+runner = Runner(app=app, session_service=session_service)
+```
+
+The **Runner** is the engine. You give it our `App` (from step 05), and it does all the work
+`adk web` used to do: it calls the model, runs the tools and moves the conversation between agents.
+
+**3. A session for this conversation**
+
+```python
+session = await session_service.create_session(app_name=app.name, user_id=USER_ID)
+```
+
+Every message belongs to a **session** (one conversation) of one **user**.
+
+**4. The message**
+
+```python
+message = types.Content(role="user", parts=[types.Part(text=question)])
+```
+
+Gemini expects messages in this shape: who sent it (`role="user"`) and its contents (`parts`).
+
+**5. Run it and read the events**
+
+```python
+async for event in runner.run_async(user_id=USER_ID, session_id=session.id, new_message=message):
+    ...
+```
+
+The Runner doesn't return one answer. It gives back **events**, one at a time, as things happen:
+a tool call, a tool result, a transfer, and finally the answer.
+For each event we check what it is:
+
+| Code | Meaning |
+|---|---|
+| `event.author` | Which agent this event came from |
+| `event.get_function_calls()` | Tools the agent wants to call |
+| `event.get_function_responses()` | What those tools returned |
+| `event.is_final_response()` | `True` for the answer the customer should see |
+
+### Why `async` and `await`?
+
+Talking to Gemini takes time, because the question travels over the internet.
+`async` / `await` let Python wait for that **without freezing**, so later a server can help many
+customers at the same time. For now, remember three rules:
+
+- A function that uses `await` must be an `async def` function.
+- `async for` loops over things that arrive one at a time, like our events.
+- `asyncio.run(ask(question))` starts the async code from a normal script.
+
+### Try it
+
+```bash
+python run.py "Hi!"
+python run.py "How much is the smartwatch?"
+python run.py "Do you sell laptops?"
+python run.py "Where is my order ORD-9999?"
+```
+
+For each one, look at the lines before the answer. Which agents were involved? Which tools ran?
+
+`adk web` still works too. It's a handy way to look at your agent while you develop.
+
+### Exercise
+
+1. **Only the answer.** Real customers don't want to see tool calls. Make a copy of `run.py` called
+   `run_quiet.py` and remove the two `for` loops that print tool calls and results.
+   Run it. Now it looks like a real chat reply.
+2. **Two questions, one conversation?** Run these two commands one after the other:
+   ```bash
+   python run.py "Where is my order ORD-1001?"
+   python run.py "When does it arrive?"
+   ```
+   Does the agent know which order *"it"* means in the second command? Why not?
+   (Hint: each run creates a **new** session service and a **new** session. That's step 07.)
+
+### What you learned
+
+- A **Runner** runs your `App` from your own code, with no `adk web` needed.
+- The Runner needs a **session service** and a **session** (one conversation of one user).
+- The Runner streams **events**: tool calls, tool results, transfers and the final answer.
+- `async` / `await` let Python wait for the model without freezing.
+
+### Next step
+
+```bash
+git checkout step-07-sessions
+```
