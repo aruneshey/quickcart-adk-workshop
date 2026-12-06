@@ -14,3 +14,6 @@ load_dotenv(Path(__file__).parent.parent / ".env")
 
 # Which Gemini model every agent uses.
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+
+# The file where conversations (sessions) are saved.
+SESSIONS_DB = os.getenv("SESSIONS_DB", "sessions.db")

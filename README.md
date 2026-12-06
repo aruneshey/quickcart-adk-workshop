@@ -1359,3 +1359,117 @@ If they say "my order" without a number, use that one. If there is none, ask for
 ```bash
 git checkout step-11-saved-sessions
 ```
+
+---
+
+## Step 11: Keep conversations after a restart
+
+Until now we used `InMemorySessionService`. It keeps sessions in the computer's memory,
+so when `chat.py` stops, **every conversation is gone**. A real shop can't forget its
+customers every time the program restarts.
+
+In this step we save sessions in a **database file** instead.
+
+### What changed
+
+```text
+chat.py               ← changed: uses SqliteSessionService, and continues your last conversation
+shop_agent/config.py  ← changed: SESSIONS_DB, the name of the database file
+.env.example          ← changed: SESSIONS_DB=sessions.db (optional)
+sessions.db           ← created when you first run chat.py (git ignores it)
+```
+
+```text
+$ python chat.py
+Your name: alice
+(Started a new conversation: 3a09fbb5-8479-4de3-a59c-e77c88e26cd5)
+
+You: Where is my order ORD-1001?
+order_agent: Hi Alice! Your order for the wireless earbuds (ORD-1001) has shipped and is scheduled to arrive this Friday.
+
+You: quit
+Bye!
+
+$ python chat.py
+Your name: alice
+(Welcome back! Continuing conversation 3a09fbb5-8479-4de3-a59c-e77c88e26cd5. Type /new for a fresh one.)
+
+You: When does it arrive?
+order_agent: It is scheduled to arrive this Friday!
+```
+
+The program stopped and started again, and the agent still knew which order *"it"* was.
+
+### What is SQLite?
+
+**SQLite** is a small database that lives in **one file** (`sessions.db`).
+It needs no server and nothing to install: Python can use it, and ADK already includes
+what it needs. It is great for learning and for small apps.
+
+### The code
+
+**1. Swap the session service.** This is the only change the Runner needs:
+
+```python
+from google.adk.sessions.sqlite_session_service import SqliteSessionService
+
+session_service = SqliteSessionService(db_path=SESSIONS_DB)   # "sessions.db"
+runner = Runner(app=app, session_service=session_service)
+```
+
+Everything else (`create_session`, `get_session`, `list_sessions`, state) works exactly the same.
+That's the point of a **session service**: the Runner doesn't care *where* sessions are kept.
+
+**2. The file name lives in the config**, so production can change it without touching code:
+
+```python
+# shop_agent/config.py
+SESSIONS_DB = os.getenv("SESSIONS_DB", "sessions.db")
+```
+
+**3. Welcome back.** When you start, we look for your conversations, and continue the newest one:
+
+```python
+ids = await list_session_ids(session_service, user_id)
+if ids:
+    session_id = ids[-1]  # sessions are listed oldest first
+else:
+    session_id = await new_session(session_service, user_id, name)
+```
+
+**4. Type hints use `BaseSessionService`**, the parent of every session service.
+Our functions now work with in-memory, SQLite, or any other session service.
+
+### Session services in ADK
+
+| Service | Where sessions are kept | Good for |
+|---|---|---|
+| `InMemorySessionService` | In memory; gone on restart | Quick tests |
+| `SqliteSessionService` | One SQLite file | Learning, small apps |
+| `DatabaseSessionService` | A database server like PostgreSQL | Real apps with many users |
+| `VertexAiSessionService` | Google Cloud | Apps running on Google Cloud |
+
+### Try it
+
+1. Ask about an order, `quit`, start again with the same name, and ask a follow-up.
+2. Type `/state` after the restart. The state was saved too.
+3. Start as a different name. You get a new, empty conversation.
+
+### Exercise
+
+1. **Start fresh.** Delete `sessions.db` and run `python chat.py`. What happens?
+2. **Another file.** Add `SESSIONS_DB=test_sessions.db` to your `.env`. Run the chat.
+   Which file was created? Remove the line afterwards.
+
+### What you learned
+
+- `InMemorySessionService` forgets everything when the program stops.
+- `SqliteSessionService` saves sessions (events **and** state) in a file.
+- Changing where sessions are kept is a **one-line change**: the Runner works with any session service.
+- Settings like the file name belong in the config, read from the environment.
+
+### Next step
+
+```bash
+git checkout step-12-service
+```

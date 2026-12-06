@@ -1,7 +1,7 @@
 """Chat with the shop agent in the terminal.
 
 Each customer has their own conversations (sessions).
-Every new session starts with some state: facts the agent can use, like your name.
+Conversations are saved in a file, so they survive a restart.
 
 Usage:
     python chat.py
@@ -18,10 +18,12 @@ While chatting, type:
 import asyncio
 
 from google.adk.runners import Runner
-from google.adk.sessions import InMemorySessionService
+from google.adk.sessions import BaseSessionService
+from google.adk.sessions.sqlite_session_service import SqliteSessionService
 from google.genai import types
 
 from shop_agent.agent import app
+from shop_agent.config import SESSIONS_DB
 
 
 async def ask(runner: Runner, user_id: str, session_id: str, question: str) -> str:
@@ -39,7 +41,7 @@ async def ask(runner: Runner, user_id: str, session_id: str, question: str) -> s
     return answer
 
 
-async def new_session(session_service: InMemorySessionService, user_id: str, name: str) -> str:
+async def new_session(session_service: BaseSessionService, user_id: str, name: str) -> str:
     """Creates a new conversation and returns its ID."""
     # State is a dictionary stored in the session. We fill it in when the session starts.
     # The agents' instructions read it with {customer_name?}.
@@ -51,13 +53,13 @@ async def new_session(session_service: InMemorySessionService, user_id: str, nam
     return session.id
 
 
-async def list_session_ids(session_service: InMemorySessionService, user_id: str) -> list[str]:
+async def list_session_ids(session_service: BaseSessionService, user_id: str) -> list[str]:
     """Returns the IDs of all conversations of this customer."""
     response = await session_service.list_sessions(app_name=app.name, user_id=user_id)
     return [session.id for session in response.sessions]
 
 
-async def show_history(session_service: InMemorySessionService, user_id: str, session_id: str) -> None:
+async def show_history(session_service: BaseSessionService, user_id: str, session_id: str) -> None:
     """Prints every event stored in one session."""
     session = await session_service.get_session(app_name=app.name, user_id=user_id, session_id=session_id)
     if session is None:
@@ -74,7 +76,7 @@ async def show_history(session_service: InMemorySessionService, user_id: str, se
     print("---")
 
 
-async def show_state(session_service: InMemorySessionService, user_id: str, session_id: str) -> None:
+async def show_state(session_service: BaseSessionService, user_id: str, session_id: str) -> None:
     """Prints the state stored in one session."""
     session = await session_service.get_session(app_name=app.name, user_id=user_id, session_id=session_id)
     if session is None:
@@ -86,13 +88,21 @@ async def show_state(session_service: InMemorySessionService, user_id: str, sess
 
 
 async def main() -> None:
-    session_service = InMemorySessionService()
+    # Sessions are saved in a SQLite file (sessions.db), not in memory.
+    session_service = SqliteSessionService(db_path=SESSIONS_DB)
     runner = Runner(app=app, session_service=session_service)
 
     # The user ID says WHO is chatting. Each customer has their own sessions.
     name = input("Your name: ").strip().title() or "Student"
     user_id = name.lower()
-    session_id = await new_session(session_service, user_id, name)
+
+    # Welcome back: continue your most recent conversation, if you have one.
+    ids = await list_session_ids(session_service, user_id)
+    if ids:
+        session_id = ids[-1]  # sessions are listed oldest first
+        print(f"(Welcome back! Continuing conversation {session_id}. Type /new for a fresh one.)")
+    else:
+        session_id = await new_session(session_service, user_id, name)
 
     print("QuickCart support. Commands: /new  /sessions  /switch N  /history  /state  quit")
     try:
