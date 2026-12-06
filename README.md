@@ -1900,22 +1900,8 @@ Run it before a release, not after every small change.
 - `dependency_overrides` swaps the real service for a fake one in API tests.
 - Keep a few **live** tests for the real model, and run them on purpose.
 
----
+### Next step
 
-## You made it 🎉
-
-You built a customer support agent the way real teams do:
-
-| Part | What you built |
-|---|---|
-| Part 1 | An agent, tools, and a team of agents, tried in `adk web` |
-| Part 2 | A Runner, sessions, state, saved conversations, a service, an HTTP API and tests |
-
-### Where to go next
-
-- **`output_key`**: save an agent's whole answer into the state automatically.
-- **State prefixes**: `user:` and `app:` keys that are shared across sessions.
-- **Guardrails**: callbacks that check messages before they reach the model.
-- **Deploy**: run the API on Google Cloud Run.
-
-The ADK docs: https://adk.dev
+```bash
+git checkout step-15-evals
+```
