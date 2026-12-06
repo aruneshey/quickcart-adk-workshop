@@ -1,13 +1,17 @@
 """Chat with the shop agent in the terminal.
 
-The whole chat is ONE session, so the agent remembers what was said earlier.
+Each customer has their own conversations (sessions).
+A new session starts with an empty memory.
 
 Usage:
     python chat.py
 
 While chatting, type:
-    /history   to see everything this session remembers
-    quit       to stop
+    /new        start a new conversation
+    /sessions   list your conversations
+    /switch 2   go back to conversation number 2
+    /history    see everything this conversation remembers
+    quit        stop
 """
 
 import asyncio
@@ -18,19 +22,13 @@ from google.genai import types
 
 from shop_agent.agent import app
 
-# Who is chatting, and which conversation this is.
-# We use fixed IDs, so every message goes into the same session.
-USER_ID = "student"
-SESSION_ID = "chat-1"
 
-
-async def ask(runner: Runner, question: str) -> str:
-    """Sends one message into our session and returns the agent's answer."""
+async def ask(runner: Runner, user_id: str, session_id: str, question: str) -> str:
+    """Sends one message into a session and returns the agent's answer."""
     message = types.Content(role="user", parts=[types.Part(text=question)])
     answer = "Sorry, I didn't get an answer. Please try again."
 
-    async for event in runner.run_async(user_id=USER_ID, session_id=SESSION_ID, new_message=message):
-        # If something goes wrong (for example the model refuses), ADK says why here.
+    async for event in runner.run_async(user_id=user_id, session_id=session_id, new_message=message):
         if event.error_message:
             answer = f"Something went wrong: {event.error_message}"
         if event.is_final_response() and event.content and event.content.parts:
@@ -40,12 +38,26 @@ async def ask(runner: Runner, question: str) -> str:
     return answer
 
 
-async def show_history(session_service: InMemorySessionService) -> None:
-    """Prints every event stored in our session."""
-    session = await session_service.get_session(app_name=app.name, user_id=USER_ID, session_id=SESSION_ID)
+async def new_session(session_service: InMemorySessionService, user_id: str) -> str:
+    """Creates a new, empty conversation and returns its ID."""
+    # We don't pass a session_id, so ADK makes up a unique one for us.
+    session = await session_service.create_session(app_name=app.name, user_id=user_id)
+    print(f"(Started a new conversation: {session.id})")
+    return session.id
+
+
+async def list_session_ids(session_service: InMemorySessionService, user_id: str) -> list[str]:
+    """Returns the IDs of all conversations of this customer."""
+    response = await session_service.list_sessions(app_name=app.name, user_id=user_id)
+    return [session.id for session in response.sessions]
+
+
+async def show_history(session_service: InMemorySessionService, user_id: str, session_id: str) -> None:
+    """Prints every event stored in one session."""
+    session = await session_service.get_session(app_name=app.name, user_id=user_id, session_id=session_id)
     if session is None:
         return
-    print(f"\n--- Session '{SESSION_ID}' has {len(session.events)} events ---")
+    print(f"\n--- Conversation {session_id} has {len(session.events)} events ---")
     for event in session.events:
         for part in (event.content.parts or []) if event.content else []:
             if part.text:
@@ -58,14 +70,14 @@ async def show_history(session_service: InMemorySessionService) -> None:
 
 
 async def main() -> None:
-    # One session service and one Runner for the whole chat.
     session_service = InMemorySessionService()
     runner = Runner(app=app, session_service=session_service)
 
-    # Create our session once, before the first message.
-    await session_service.create_session(app_name=app.name, user_id=USER_ID, session_id=SESSION_ID)
+    # The user ID says WHO is chatting. Each customer has their own sessions.
+    user_id = input("Your name: ").strip().lower() or "student"
+    session_id = await new_session(session_service, user_id)
 
-    print("QuickCart support. Type /history to see the session, or quit to stop.")
+    print("QuickCart support. Commands: /new  /sessions  /switch N  /history  quit")
     try:
         while True:
             question = input("\nYou: ").strip()
@@ -73,12 +85,27 @@ async def main() -> None:
                 break
             if not question:
                 continue
-            if question == "/history":
-                await show_history(session_service)
-                continue
-            print(await ask(runner, question))
+
+            if question == "/new":
+                session_id = await new_session(session_service, user_id)
+            elif question == "/sessions":
+                for number, sid in enumerate(await list_session_ids(session_service, user_id), start=1):
+                    marker = "  <- you are here" if sid == session_id else ""
+                    print(f"  {number}. {sid}{marker}")
+            elif question.startswith("/switch"):
+                ids = await list_session_ids(session_service, user_id)
+                number = question.removeprefix("/switch").strip()
+                if number.isdigit() and 1 <= int(number) <= len(ids):
+                    session_id = ids[int(number) - 1]
+                    print(f"(Switched to conversation {session_id})")
+                else:
+                    print("Type /sessions to see the numbers, then for example: /switch 1")
+            elif question == "/history":
+                await show_history(session_service, user_id, session_id)
+            else:
+                print(await ask(runner, user_id, session_id, question))
     except (KeyboardInterrupt, EOFError):
-        pass  # Ctrl+C or Ctrl+D also stops the chat
+        pass
     finally:
         await runner.close()
         print("\nBye!")

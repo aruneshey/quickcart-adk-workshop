@@ -1020,3 +1020,118 @@ for event in session.events:
 ```bash
 git checkout step-08-many-sessions
 ```
+
+---
+
+## Step 08: Each customer gets their own conversation
+
+A real shop has many customers, and one customer can have many conversations.
+In step 07 everything went into one fixed session called `chat-1`.
+In this step **each customer** gets **their own sessions**, and you can start a new one.
+
+### What changed
+
+```text
+chat.py         ← changed: asks your name, and can start and switch conversations
+run.py          (unchanged)
+shop_agent/     (unchanged)
+```
+
+```bash
+python chat.py
+```
+
+```text
+Your name: alice
+(Started a new conversation: 60dd36bd-cdb4-4806-8032-d2b13bdcbfbb)
+QuickCart support. Commands: /new  /sessions  /switch N  /history  quit
+
+You: Where is ORD-1001?
+order_agent: Your order for Wireless earbuds (ORD-1001) has shipped and is scheduled to arrive this Friday!
+
+You: /new
+(Started a new conversation: 63b96938-ca4f-46fe-8f09-7ec61d56a037)
+
+You: What did I just ask you?
+shop_agent: I'm sorry, but I can only assist with questions regarding QuickCart orders and products.
+
+You: /sessions
+  1. 60dd36bd-cdb4-4806-8032-d2b13bdcbfbb
+  2. 63b96938-ca4f-46fe-8f09-7ec61d56a037  <- you are here
+
+You: /switch 1
+(Switched to conversation 60dd36bd-cdb4-4806-8032-d2b13bdcbfbb)
+
+You: What did I just ask you?
+order_agent: You asked: "Where is ORD-1001?"
+```
+
+The new conversation knew nothing about ORD-1001. When we switched back, the agent remembered.
+**Each session has its own memory.**
+
+### Two IDs: who, and which conversation
+
+| ID | Means | Example |
+|---|---|---|
+| `user_id` | **Who** is chatting | `alice` |
+| `session_id` | **Which conversation** of that user | `60dd36bd-...` |
+
+ADK finds a session using both IDs (and the app name). Alice can never see Bob's sessions,
+because Bob's sessions are stored under a different `user_id`.
+
+### The code
+
+**1. The user ID comes from the person chatting**, not from a constant:
+
+```python
+user_id = input("Your name: ").strip().lower() or "student"
+```
+
+**2. Let ADK make the session ID.** If you don't pass `session_id`, ADK creates a unique one:
+
+```python
+session = await session_service.create_session(app_name=app.name, user_id=user_id)
+print(session.id)   # for example 60dd36bd-cdb4-4806-8032-d2b13bdcbfbb
+```
+
+**3. List a user's sessions** with `list_sessions` (oldest first):
+
+```python
+response = await session_service.list_sessions(app_name=app.name, user_id=user_id)
+ids = [session.id for session in response.sessions]
+```
+
+**4. `ask()` now takes the user and session** as arguments, so the same function works for any conversation:
+
+```python
+async def ask(runner, user_id, session_id, question): ...
+```
+
+> In a real app, the `user_id` comes from the login, not from typing a name.
+> Here we type it to keep things simple.
+
+### Try it
+
+1. Ask about an order, type `/new`, then ask *"Which order did I ask about?"*.
+2. Use `/sessions` and `/switch` to go back. Ask again.
+3. Type `/history` in each conversation. Compare them.
+
+### Exercise
+
+1. **Two customers.** Start `python chat.py` as `alice`, ask about ORD-1001 and keep it running.
+   Then think: if Bob types `/sessions`, does he see Alice's conversations? Why not?
+   (Hint: which argument of `list_sessions` decides whose sessions you get?)
+2. **Fixed vs made-up IDs.** Why is it better to let ADK make the session ID than to use `"chat-1"` for everyone?
+
+### What you learned
+
+- `user_id` says **who**; `session_id` says **which conversation**.
+- Each session has its own memory. A new session starts empty.
+- `create_session` without a `session_id` makes a unique ID.
+- `list_sessions` lists one user's sessions.
+
+### Next step
+
+```bash
+git checkout step-09-session-state
+```
