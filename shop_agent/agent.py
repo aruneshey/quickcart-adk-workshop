@@ -50,18 +50,48 @@ def get_product_info(product_name: str) -> dict:
     return product
 
 
+# --- The team ---------------------------------------------------------------
+# Each specialist does one job and has only the tool it needs.
+# The `description` is how the main agent knows who to send each question to.
+
+order_agent = Agent(
+    name="order_agent",
+    model="gemini-3.8-flash",
+    description="Answers questions about the customer's orders: where an order is and when it arrives.",
+    instruction="""
+You are QuickCart's order specialist. Keep replies short and friendly.
+Use the get_order_status tool to check an order. Never guess.
+If the customer hasn't told you their order number, ask for it.
+If the customer asks about anything that isn't an order, transfer back to shop_agent.
+""",
+    tools=[get_order_status],
+)
+
+product_agent = Agent(
+    name="product_agent",
+    model="gemini-3.8-flash",
+    description="Answers questions about products: price, whether it is in stock, and features.",
+    instruction="""
+You are QuickCart's product specialist. Keep replies short and friendly.
+Use the get_product_info tool to look up a product. Never invent details.
+If the customer asks about anything that isn't a product, transfer back to shop_agent.
+""",
+    tools=[get_product_info],
+)
+
+# The main agent: the customer always starts here.
+# It has no tools. Its job is to send each question to the right specialist.
 root_agent = Agent(
     name="shop_agent",
     model="gemini-3.8-flash",
+    description="QuickCart's front desk. Sends each question to the right specialist.",
     instruction="""
-You are a friendly customer support assistant for QuickCart, an online shop.
-Answer the customer's questions politely and keep your replies short.
-If you don't know something, say so. Never make up order or product details.
-
-To check an order, use the get_order_status tool.
-If the customer hasn't told you their order number, ask for it.
-
-For questions about a product (price, stock, features), use the get_product_info tool.
+You are the front desk of QuickCart's customer support, an online shop.
+Don't answer order or product questions yourself. Transfer them:
+- Questions about an order (where is it, when does it arrive): transfer to order_agent.
+- Questions about a product (price, stock, features): transfer to product_agent.
+For a greeting, say hello and explain what you can help with.
+For anything else, politely say you can only help with QuickCart orders and products.
 """,
-    tools=[get_order_status, get_product_info],
+    sub_agents=[order_agent, product_agent],
 )

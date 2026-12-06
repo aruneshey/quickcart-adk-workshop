@@ -453,3 +453,139 @@ Open http://localhost:8000, choose **shop_agent**, and start a **new session**.
 ```bash
 git checkout step-04-sub-agents
 ```
+
+---
+
+## Step 04: A team of agents
+
+Our one agent now does everything: orders *and* products. That works for a small shop,
+but a real support team splits the work between **specialists**. With agents we can do the same:
+
+```text
+                 shop_agent  (front desk, no tools)
+                /          \
+       order_agent        product_agent
+   (get_order_status)   (get_product_info)
+```
+
+The customer always starts at the **front desk**, `shop_agent`. It doesn't answer order or product
+questions itself; it **transfers** each one to the right specialist. Each specialist does one job
+and has only the tool it needs.
+
+Why split? Small agents with one job are easier to understand, test and improve.
+If product answers are bad, you only change `product_agent`.
+
+### What changed
+
+Only the bottom of [`shop_agent/agent.py`](shop_agent/agent.py). The data and the two tools are the same.
+
+**1. Two specialists.** Each one is a normal agent with one tool:
+
+```python
+order_agent = Agent(
+    name="order_agent",
+    model="gemini-3.8-flash",
+    description="Answers questions about the customer's orders: where an order is and when it arrives.",
+    instruction="""
+You are QuickCart's order specialist. Keep replies short and friendly.
+Use the get_order_status tool to check an order. Never guess.
+If the customer hasn't told you their order number, ask for it.
+If the customer asks about anything that isn't an order, transfer back to shop_agent.
+""",
+    tools=[get_order_status],
+)
+```
+
+`product_agent` looks the same, with `get_product_info`.
+
+**2. A new field: `description`.** The front desk reads each specialist's `description`
+to decide who should get a question, just as an agent reads a tool's docstring to pick a tool.
+
+**3. The front desk gets a team with `sub_agents`:**
+
+```python
+root_agent = Agent(
+    name="shop_agent",
+    ...
+    sub_agents=[order_agent, product_agent],   # ← new
+)
+```
+
+Notice that `shop_agent` has **no tools** any more. It only routes.
+
+### How a transfer works
+
+When the front desk decides a specialist should answer, it calls a special built-in tool,
+`transfer_to_agent`. ADK adds this tool for you as soon as an agent has `sub_agents`.
+
+```text
+Customer:    "Where is my order ORD-1001?"
+shop_agent:  transfer_to_agent → order_agent
+order_agent: get_order_status("ORD-1001")
+order_agent: "Your wireless earbuds have shipped and arrive on Friday!"
+```
+
+**Important:** after a transfer, the customer's **next** message goes straight to the
+specialist who answered last, not to the front desk. That's why each specialist has this line:
+
+```text
+If the customer asks about anything that isn't an order, transfer back to shop_agent.
+```
+
+Without it, `order_agent` would try to answer product questions too, and it has no product tool.
+With it, a change of topic goes back to the front desk:
+
+```text
+Customer:      "How much is the smartwatch?"
+order_agent:   transfer_to_agent → shop_agent      (not my job)
+shop_agent:    transfer_to_agent → product_agent
+product_agent: get_product_info("smartwatch")
+product_agent: "The smartwatch is $249, but it's out of stock."
+```
+
+### Run it
+
+```bash
+adk web
+```
+
+Open http://localhost:8000, choose **shop_agent**, and start a **new session**.
+Each reply now shows **which agent** wrote it.
+
+### Try these messages, in one session
+
+| Type this | What to notice |
+|---|---|
+| `Hi!` | `shop_agent` answers by itself. |
+| `Where is my order ORD-1001?` | A **transfer_to_agent** box, then `order_agent` answers. |
+| `How much is the smartwatch?` | `order_agent` hands back, and `product_agent` answers. |
+| `I ordered ORD-1003. Is that item waterproof?` | Both specialists help, one after the other. |
+| `What's the capital of France?` | The front desk politely says no. |
+
+### Exercise
+
+1. **See the hand-back bug.** In `order_agent`'s instruction, delete the line
+   *"If the customer asks about anything that isn't an order, transfer back to shop_agent."*
+   Restart, start a new session, ask `Where is ORD-1001?` and then `How much is the smartwatch?`.
+   Who answers the second question, and is the answer right? Put the line back afterwards.
+2. **Make the description vague.** Change `product_agent`'s `description` to `"A helpful agent."`.
+   Ask `Is the phone case in stock?`. Does the question still reach the right specialist?
+
+### What you learned
+
+- `sub_agents=[...]` gives an agent a **team**.
+- The main agent picks a specialist by reading each one's **`description`**.
+- Agents move the conversation with the built-in **`transfer_to_agent`** tool.
+- After a transfer, the specialist keeps the conversation, so specialists need a **"transfer back"** rule.
+
+### That's the end of Part 1 🎉
+
+You now know the building blocks: **agents, tools and teams**. So far, ADK's chat page has run
+the agent for us. In **Part 2** we stop relying on it and build a production-ready app
+that runs the agent from our own code.
+
+### Next step
+
+```bash
+git checkout step-05-project-layout
+```
